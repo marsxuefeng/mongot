@@ -1,0 +1,31 @@
+[package]
+name = "mongot"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+description = "MongoDB TUI 客户端"
+
+[[bin]]
+name = "mongot"
+path = "src/main.rs"
+
+[dependencies]
+mongot-core = { path = "../mongot-core" }
+tokio.workspace = true
+mongodb.workspace = true
+ratatui.workspace = true
+crossterm.workspace = true
+anyhow.workspace = true
+thiserror.workspace = true
+uuid.workspace = true
+dirs.workspace = true
+fuzzy-matcher.workspace = true
+serde.workspace = true
+toml.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+chrono.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

@@ -1,6 +1,30 @@
-[package]
-name = "mongot"
+[workspace]
+members = ["mongot-core", "mongot"]
+resolver = "2"
+
+[workspace.package]
 version = "0.1.0"
 edition = "2024"
+authors = ["mongot team"]
+license = "MIT"
 
-[dependencies]
+[workspace.dependencies]
+# 核心依赖版本
+tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
+mongodb = { version = "3", features = ["sync"] }
+ratatui = "0.28"
+crossterm = "0.28"
+anyhow = "1"
+thiserror = "2"
+uuid = { version = "1", features = ["v4", "serde"] }
+dirs = "6"
+fuzzy-matcher = "0.3"
+serde = { version = "1", features = ["derive"] }
+toml = "0.8"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+keyring = { version = "3", features = ["sync-secret-service", "windows-native", "apple-native"] }
+chrono = { version = "0.4", features = ["serde"] }
+
+# 开发依赖
+tempfile = "3"
