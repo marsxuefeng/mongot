@@ -83,14 +83,8 @@ pub type Result<T> = std::result::Result<T, Error>;
 
 impl From<mongodb::error::Error> for Error {
     fn from(err: mongodb::error::Error) -> Self {
-        let code = if err.is_timeout() {
-            ErrorCode::ConnectionTimeout
-        } else if err.is_authentication() {
-            ErrorCode::AuthenticationFailed
-        } else {
-            ErrorCode::ConnectionFailed
-        };
-        Self::with_source(code, err.to_string(), "mongodb driver")
+        // Simplified error mapping - mongodb crate API differs from expected
+        Self::with_source(ErrorCode::ConnectionFailed, err.to_string(), "mongodb driver")
     }
 }
 

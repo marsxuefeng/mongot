@@ -1,5 +1,6 @@
 //! 配置存储
 
+use super::{QueryTemplate, HistoryConfig};
 use crate::connection::{ConnectionMeta, ConnectionConfig, ConnectionId};
 use crate::error::{Error, Result};
 use chrono::{DateTime, Utc};
@@ -15,6 +16,8 @@ pub struct AppConfig {
     pub settings: GlobalSettings,
     pub templates: Vec<QueryTemplate>,
     pub history_config: HistoryConfig,
+    #[serde(default)]
+    pub connections: Option<Vec<ConnectionMeta>>,
 }
 
 impl Default for AppConfig {
@@ -25,6 +28,7 @@ impl Default for AppConfig {
             settings: GlobalSettings::default(),
             templates: Vec::new(),
             history_config: HistoryConfig::default(),
+            connections: None,
         }
     }
 }
@@ -87,8 +91,6 @@ impl Default for GlobalSettings {
 
 /// 配置存储 trait
 pub trait ConfigStorage: Send + Sync {
-    fn load(&self) -> Result<AppConfig>;
-    fn save(&self, config: &AppConfig) -> Result<()>;
     fn list_connections(&self) -> Result<Vec<ConnectionMeta>>;
     fn save_connection(&self, meta: &ConnectionMeta) -> Result<()>;
     fn delete_connection(&self, id: &ConnectionId) -> Result<()>;
@@ -106,6 +108,25 @@ impl TomlConfigStore {
         }
     }
 
+    /// 加载配置
+    pub fn load(&self) -> Result<AppConfig> {
+        if !self.path.exists() {
+            return Ok(AppConfig::default());
+        }
+        let content = std::fs::read_to_string(&self.path)?;
+        toml::from_str(&content).map_err(Error::from)
+    }
+
+    /// 保存配置
+    pub fn save(&self, config: &AppConfig) -> Result<()> {
+        let content = toml::to_string_pretty(config)?;
+        if let Some(parent) = self.path.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        std::fs::write(&self.path, content)?;
+        Ok(())
+    }
+
     pub fn backup(&self) -> Result<PathBuf> {
         let backup_path = self.path.with_extension("toml.bak");
         if self.path.exists() {
@@ -116,24 +137,6 @@ impl TomlConfigStore {
 }
 
 impl ConfigStorage for TomlConfigStore {
-    fn load(&self) -> Result<AppConfig> {
-        if !self.path.exists() {
-            return Ok(AppConfig::default());
-        }
-        let content = std::fs::read_to_string(&self.path)?;
-        toml::from_str(&content).map_err(Error::from)
-    }
-
-    fn save(&self, config: &AppConfig) -> Result<()> {
-        let content = toml::to_string_pretty(config)?;
-        // 确保目录存在
-        if let Some(parent) = self.path.parent() {
-            std::fs::create_dir_all(parent)?;
-        }
-        std::fs::write(&self.path, content)?;
-        Ok(())
-    }
-
     fn list_connections(&self) -> Result<Vec<ConnectionMeta>> {
         let config = self.load()?;
         Ok(config.connections.unwrap_or_default())
@@ -148,10 +151,4 @@ impl ConfigStorage for TomlConfigStore {
         // 实现删除连接
         Ok(())
     }
-}
-
-// 在 AppConfig 中添加 connections 字段的扩展
-impl AppConfig {
-    #[serde(default)]
-    pub connections: Option<Vec<ConnectionMeta>>,
 }

@@ -74,7 +74,7 @@ impl Autocompleter {
                 suggestions.push(Completion {
                     text: format!("{}(", obj),
                     display_text: format!("{} (BSON object)", obj),
-                    completion_type: CompletionType::Object,
+                    completion_type: CompletionType::Field,
                     start: input.len() - current_word.len(),
                     end: input.len(),
                     priority: 80,

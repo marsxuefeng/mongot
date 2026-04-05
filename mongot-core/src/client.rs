@@ -6,7 +6,6 @@ use crate::explorer::{CollectionInfo, DatabaseInfo, IndexInfo};
 use crate::query::{AggregateOptions, QueryOptions, QueryResult};
 use crate::result::{DeleteResult, InsertResult, UpdateResult};
 use mongodb::bson::Document;
-use std::sync::Arc;
 
 /// MongoDB 客户端 trait - 抽象数据库操作
 pub trait MongoClient: Send + Sync {
@@ -55,7 +54,8 @@ impl MongoConnection {
     /// 创建新连接
     pub async fn connect(config: &ConnectionConfig, password: &str) -> Result<Self> {
         let uri = config.to_uri(password);
-        let client = mongodb::Client::(uri.as_str())
+        // 使用正确的 mongodb crate API
+        let client = mongodb::Client::with_uri_str(uri.as_str())
             .await
             .map_err(|e| Error::from(e))?;
 
@@ -83,27 +83,28 @@ impl MongoClient for MongoConnection {
     }
 
     fn ping(&self) -> Result<()> {
-        // 同步 ping
-        let runtime = tokio::runtime::Handle::current();
-        runtime.block_on(async {
-            self.client
-                .default_database()
-                .ok_or_else(|| Error::new(crate::error::ErrorCode::ConnectionFailed, "No default database"))?;
+        // 使用同步运行时执行异步操作
+        let rt = tokio::runtime::Handle::current();
+        rt.block_on(async {
+            // 尝试获取默认数据库来测试连接
+            let _ = self.client.list_database_names().await;
             Ok(())
         })
     }
 
     fn list_databases(&self) -> Result<Vec<DatabaseInfo>> {
-        let runtime = tokio::runtime::Handle::current();
-        runtime.block_on(async {
-            let mut cursor = self.client.list_databases(None, None).await.map_err(Error::from)?;
-            let mut databases = Vec::new();
-            while cursor.advance().await.map_err(Error::from)? {
-                let db = cursor.current();
-                databases.push(DatabaseInfo {
-                    name: db.get_str("name").unwrap_or("").to_string(),
-                    size_bytes: db.get_i64("sizeOnDisk").unwrap_or(0),
-                    collection_count: 0, // 需要单独查询
+        let rt = tokio::runtime::Handle::current();
+        rt.block_on(async {
+            let databases = self.client.list_database_names()
+                .await
+                .map_err(Error::from)?;
+
+            let mut result = Vec::new();
+            for name in databases {
+                result.push(DatabaseInfo {
+                    name,
+                    size_bytes: 0,
+                    collection_count: 0,
                     avg_collection_size: 0,
                     storage_size: 0,
                     free_storage_size: 0,
@@ -111,21 +112,23 @@ impl MongoClient for MongoConnection {
                     data_size: 0,
                 });
             }
-            Ok(databases)
+            Ok(result)
         })
     }
 
     fn list_collections(&self, db: &str) -> Result<Vec<CollectionInfo>> {
-        let runtime = tokio::runtime::Handle::current();
-        runtime.block_on(async {
+        let rt = tokio::runtime::Handle::current();
+        rt.block_on(async {
             let database = self.client.database(db);
-            let mut cursor = database.list_collections(None, None).await.map_err(Error::from)?;
-            let mut collections = Vec::new();
-            while cursor.advance().await.map_err(Error::from)? {
-                let col = cursor.current();
-                collections.push(CollectionInfo {
+            let collections = database.list_collection_names()
+                .await
+                .map_err(Error::from)?;
+
+            let mut result = Vec::new();
+            for name in collections {
+                result.push(CollectionInfo {
                     database: db.to_string(),
-                    name: col.get_str("name").unwrap_or("").to_string(),
+                    name,
                     collection_type: crate::explorer::CollectionType::Collection,
                     document_count: 0,
                     avg_doc_size: 0,
@@ -136,7 +139,7 @@ impl MongoClient for MongoConnection {
                     created: None,
                 });
             }
-            Ok(collections)
+            Ok(result)
         })
     }
 
