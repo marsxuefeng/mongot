@@ -11,7 +11,7 @@ use mongot_core::{
 use ratatui::{
     backend::CrosstermBackend,
     layout::{Constraint, Direction, Layout, Rect},
-    style::{Color, Style},
+    style::{Color, Modifier, Style},
     widgets::{Block, BorderType, Paragraph, List, ListItem, Row, Table, Clear},
     widgets::block::Title,
     text::{Line, Span},
@@ -511,7 +511,10 @@ fn render_status(f: &mut Frame, area: Rect, app: &Arc<App>) {
 
     let paragraph = Paragraph::new(status)
         .style(Style::default().fg(theme.fg_primary).bg(theme.bg_secondary))
-        .block(Block::default().borders(ratatui::widgets::Borders::ALL).border_type(BorderType::Rounded));
+        .block(Block::default()
+            .borders(ratatui::widgets::Borders::ALL)
+            .border_type(theme.border_type)
+            .border_style(Style::default().fg(theme.border)));
 
     f.render_widget(paragraph, area);
 }
@@ -522,12 +525,17 @@ fn render_sidebar(f: &mut Frame, area: Rect, app: &Arc<App>) {
         ListItem::new(Line::from(Span::raw("○ Local"))),
         ListItem::new(Line::from(Span::raw("○ Atlas"))),
         ListItem::new(Line::from(Span::raw(""))),
-        ListItem::new(Line::from(Span::styled("+ New Connection", Style::default().fg(theme.accent)))),
+        ListItem::new(Line::from(Span::styled("+ New Connection", Style::default().fg(theme.accent).add_modifier(Modifier::BOLD)))),
     ];
 
     let list = List::new(items)
-        .block(Block::default().title("Connections").borders(ratatui::widgets::Borders::ALL).border_type(BorderType::Rounded))
-        .style(Style::default().fg(theme.fg_primary));
+        .block(Block::default()
+            .title("Connections")
+            .borders(ratatui::widgets::Borders::ALL)
+            .border_type(theme.border_type)
+            .border_style(Style::default().fg(theme.border)))
+        .style(Style::default().fg(theme.fg_primary))
+        .highlight_style(Style::default().fg(theme.highlight_fg).bg(theme.highlight_bg));
 
     f.render_widget(list, area);
 }
@@ -601,7 +609,8 @@ fn render_editor(f: &mut Frame, area: Rect, app: &Arc<App>) {
     let mut block = Block::default()
         .title(Title::from("Query Editor [Ctrl+E: execute, Tab: change view]"))
         .borders(ratatui::widgets::Borders::ALL)
-        .border_type(BorderType::Rounded);
+        .border_type(theme.border_type)
+        .border_style(Style::default().fg(theme.border));
 
     f.render_widget(&block, area);
 
@@ -631,7 +640,8 @@ fn render_result(f: &mut Frame, area: Rect, app: &Arc<App>) {
     let block = Block::default()
         .title(title)
         .borders(ratatui::widgets::Borders::ALL)
-        .border_type(BorderType::Rounded);
+        .border_type(theme.border_type)
+        .border_style(Style::default().fg(theme.border));
 
     let inner = block.inner(area);
     f.render_widget(block, area);
@@ -773,7 +783,11 @@ fn render_help_panel(f: &mut Frame, area: Rect, theme: &Theme) {
 
     let paragraph = Paragraph::new(help_text)
         .style(Style::default().fg(theme.fg_primary))
-        .block(Block::default().title("Help").borders(ratatui::widgets::Borders::ALL).border_type(BorderType::Rounded));
+        .block(Block::default()
+            .title("Help")
+            .borders(ratatui::widgets::Borders::ALL)
+            .border_type(theme.border_type)
+            .border_style(Style::default().fg(theme.border)));
 
     f.render_widget(paragraph, chunks[0]);
 }
@@ -829,7 +843,8 @@ fn render_connection_dialog(f: &mut Frame, area: Rect, dialog: &ConnectionDialog
     let block = Block::default()
         .title(Title::from("Connection"))
         .borders(ratatui::widgets::Borders::ALL)
-        .border_type(BorderType::Rounded)
+        .border_type(theme.border_type)
+        .border_style(Style::default().fg(theme.border_focused))
         .style(Style::default().bg(theme.bg_secondary));
 
     let paragraph = Paragraph::new(lines)
