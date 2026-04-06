@@ -57,6 +57,69 @@ impl ConnectionDialog {
 const CONN_FIELDS: [&str; 6] = ["Name", "Host", "Port", "Username", "Password", "Save"];
 
 /// 应用状态
+/// 连接状态
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum ConnectionState {
+    Disconnected,
+    Connecting,
+    Connected,
+    Error(String),
+}
+
+/// 连接项
+#[derive(Debug, Clone)]
+struct ConnectionItem {
+    name: String,
+    host: String,
+    port: String,
+    state: ConnectionState,
+    database: Option<String>,
+}
+
+impl ConnectionItem {
+    fn new(name: &str, host: &str, port: &str) -> Self {
+        Self {
+            name: name.to_string(),
+            host: host.to_string(),
+            port: port.to_string(),
+            state: ConnectionState::Disconnected,
+            database: None,
+        }
+    }
+
+    fn display_text(&self, theme: &Theme) -> String {
+        let icon = match &self.state {
+            ConnectionState::Disconnected => "○",
+            ConnectionState::Connecting => "◐",
+            ConnectionState::Connected => "●",
+            ConnectionState::Error(_) => "✕",
+        };
+
+        let state_color = match &self.state {
+            ConnectionState::Disconnected => theme.fg_muted,
+            ConnectionState::Connecting => theme.warning,
+            ConnectionState::Connected => theme.success,
+            ConnectionState::Error(_) => theme.error,
+        };
+
+        let status = match &self.state {
+            ConnectionState::Disconnected => format!("{}:{}", self.host, self.port),
+            ConnectionState::Connecting => "connecting...".to_string(),
+            ConnectionState::Connected => {
+                if let Some(ref db) = self.database {
+                    format!("{} ✓", db)
+                } else {
+                    "connected".to_string()
+                }
+            }
+            ConnectionState::Error(e) => e.clone(),
+        };
+
+        format!("{} {} • {}", icon, self.name, status)
+    }
+}
+
+/// 应用状态
 struct App {
     // Query state
     query: RwLock<String>,
@@ -80,6 +143,8 @@ struct App {
     show_help: RwLock<bool>,
     sidebar_width: u16,
     theme: Theme,
+    connections: RwLock<Vec<ConnectionItem>>,
+    selected_connection: RwLock<Option<usize>>,
 
     // Connection dialog state
     connection_dialog: RwLock<ConnectionDialog>,
@@ -114,6 +179,8 @@ impl App {
             show_help: RwLock::new(false),
             sidebar_width: 25,
             theme: Theme::detect(), // 检测系统主题
+            connections: RwLock::new(vec![]),
+            selected_connection: RwLock::new(None),
             connection_dialog: RwLock::new(ConnectionDialog::new()),
         }
     }
@@ -521,12 +588,64 @@ fn render_status(f: &mut Frame, area: Rect, app: &Arc<App>) {
 
 fn render_sidebar(f: &mut Frame, area: Rect, app: &Arc<App>) {
     let theme = app.get_theme();
-    let items = vec![
-        ListItem::new(Line::from(Span::raw("○ Local"))),
-        ListItem::new(Line::from(Span::raw("○ Atlas"))),
-        ListItem::new(Line::from(Span::raw(""))),
-        ListItem::new(Line::from(Span::styled("+ New Connection", Style::default().fg(theme.accent).add_modifier(Modifier::BOLD)))),
-    ];
+    let connections = app.connections.read().unwrap();
+    let selected = *app.selected_connection.read().unwrap();
+    let connected = *app.connected.read().unwrap();
+    let current_db = app.current_db.read().unwrap().clone();
+
+    // 构建侧边栏项目
+    let mut items: Vec<ListItem> = Vec::new();
+
+    // 显示保存的连接
+    for (i, conn) in connections.iter().enumerate() {
+        let is_selected = selected == Some(i);
+        let display = conn.display_text(theme);
+
+        let style = if is_selected {
+            Style::default().fg(theme.highlight_fg).bg(theme.highlight_bg)
+        } else {
+            match &conn.state {
+                ConnectionState::Disconnected => Style::default().fg(theme.fg_muted),
+                ConnectionState::Connecting => Style::default().fg(theme.warning),
+                ConnectionState::Connected => Style::default().fg(theme.fg_primary),
+                ConnectionState::Error(_) => Style::default().fg(theme.error),
+            }
+        };
+
+        items.push(ListItem::new(Line::from(Span::styled(display, style))));
+    }
+
+    // 如果有连接，添加分隔线
+    if !connections.is_empty() {
+        items.push(ListItem::new(Line::from(Span::raw(""))));
+    }
+
+    // 添加新建连接按钮
+    let new_conn_style = Style::default()
+        .fg(theme.accent)
+        .add_modifier(Modifier::BOLD);
+    items.push(ListItem::new(Line::from(Span::styled("+ New Connection", new_conn_style))));
+
+    // 显示连接状态摘要
+    let status_line = if connected {
+        if let Some(ref db) = current_db {
+            format!("● Connected to {}", db)
+        } else {
+            "● Connected".to_string()
+        }
+    } else {
+        "○ No active connection".to_string()
+    };
+
+    items.push(ListItem::new(Line::from(Span::raw(""))));
+    items.push(ListItem::new(Line::from(Span::styled(
+        status_line,
+        if connected {
+            Style::default().fg(theme.success)
+        } else {
+            Style::default().fg(theme.fg_muted)
+        },
+    ))));
 
     let list = List::new(items)
         .block(Block::default()
@@ -629,19 +748,39 @@ fn render_result(f: &mut Frame, area: Rect, app: &Arc<App>) {
     let page_size = app.page_size;
     let total_pages = (total + page_size - 1) / page_size;
 
-    // 构建标题
-    let title = format!(
-        "Results [{}] ({}/{})",
-        format!("{:?}", view_mode).to_lowercase(),
-        current_page + 1,
-        total_pages.max(1)
-    );
+    // 构建标题 - 更丰富的显示
+    let view_icons = match view_mode {
+        ResultViewMode::Table => "▦ Table",
+        ResultViewMode::Json => "{ } JSON",
+        ResultViewMode::Tree => "⊢ Tree",
+    };
+
+    let title = if total == 0 {
+        format!("Results • {} • No data", view_icons)
+    } else {
+        format!(
+            "Results • {} • {}/{} ({} total)",
+            view_icons,
+            current_page + 1,
+            total_pages.max(1),
+            total
+        )
+    };
+
+    // 根据状态显示边框颜色
+    let border_color = if error.is_some() {
+        theme.error
+    } else if !docs.is_empty() {
+        theme.border
+    } else {
+        theme.border
+    };
 
     let block = Block::default()
         .title(title)
         .borders(ratatui::widgets::Borders::ALL)
         .border_type(theme.border_type)
-        .border_style(Style::default().fg(theme.border));
+        .border_style(Style::default().fg(border_color));
 
     let inner = block.inner(area);
     f.render_widget(block, area);
@@ -650,23 +789,45 @@ fn render_result(f: &mut Frame, area: Rect, app: &Arc<App>) {
         return;
     }
 
-    // 显示错误
+    // 显示错误 - 带图标和样式
     if let Some(ref e) = *error {
-        let error_text = Line::from(Span::styled(
-            format!("Error: {}", e),
-            Style::default().fg(theme.error),
-        ));
-        f.render_widget(Paragraph::new(error_text).style(Style::default().fg(theme.error)), inner);
+        let error_lines = vec![
+            Line::from(vec![
+                Span::styled("✕ ", Style::default().fg(theme.error).add_modifier(Modifier::BOLD)),
+                Span::styled("Error", Style::default().fg(theme.error).add_modifier(Modifier::BOLD)),
+            ]),
+            Line::from(""),
+            Line::from(Span::styled(e, Style::default().fg(theme.fg_primary))),
+        ];
+        let para = Paragraph::new(error_lines)
+            .style(Style::default().fg(theme.error))
+            .block(Block::default()
+                .borders(ratatui::widgets::Borders::ALL)
+                .border_type(BorderType::Double)
+                .border_style(Style::default().fg(theme.error))
+        );
+        f.render_widget(para, inner);
         return;
     }
 
-    // 显示空结果
+    // 显示空结果 - 更友好的界面
     if docs.is_empty() {
-        let empty_text = Line::from(Span::styled(
-            "No results. Execute a query to see results here.",
-            Style::default().fg(theme.fg_muted),
-        ));
-        f.render_widget(Paragraph::new(empty_text).style(Style::default().fg(theme.fg_muted)), inner);
+        let empty_lines = vec![
+            Line::from(vec![
+                Span::styled("○ ", Style::default().fg(theme.fg_muted)),
+                Span::styled("No results", Style::default().fg(theme.fg_secondary).add_modifier(Modifier::BOLD)),
+            ]),
+            Line::from(""),
+            Line::from(Span::styled("Execute a query to see results here", Style::default().fg(theme.fg_muted))),
+        ];
+        let para = Paragraph::new(empty_lines)
+            .style(Style::default().fg(theme.fg_muted))
+            .block(Block::default()
+                .borders(ratatui::widgets::Borders::ALL)
+                .border_type(BorderType::Rounded)
+                .border_style(Style::default().fg(theme.border))
+        );
+        f.render_widget(para, inner);
         return;
     }
 
@@ -688,7 +849,14 @@ fn render_table_view(f: &mut Frame, area: Rect, docs: &[String], theme: &Theme) 
             } else {
                 doc.clone()
             };
+            // 交替行颜色
+            let row_style = if i % 2 == 0 {
+                Style::default().fg(theme.fg_primary)
+            } else {
+                Style::default().fg(theme.fg_secondary)
+            };
             Row::new(vec![format!("{}", i + 1), display])
+                .style(row_style)
         })
         .collect();
 
@@ -697,7 +865,8 @@ fn render_table_view(f: &mut Frame, area: Rect, docs: &[String], theme: &Theme) 
     }
 
     let table = Table::new(rows, [Constraint::Length(5), Constraint::Min(10)])
-        .block(Block::default())
+        .block(Block::default()
+            .style(Style::default().bg(theme.bg_tertiary)))
         .style(Style::default().fg(theme.fg_primary));
 
     f.render_widget(table, area);
@@ -710,10 +879,16 @@ fn render_json_view(f: &mut Frame, area: Rect, docs: &[String], theme: &Theme) {
         if i > 0 {
             lines.push(Line::from(""));
         }
-        lines.push(Line::from(Span::styled(
-            format!("{}. {}", i + 1, doc),
-            Style::default().fg(theme.syntax_keyword),
-        )));
+
+        // 文档编号
+        let doc_num = format!("{}. ", i + 1);
+        lines.push(Line::from(vec![
+            Span::styled(doc_num, Style::default().fg(theme.fg_muted)),
+        ]));
+
+        // 对JSON进行简单的语法高亮
+        let highlighted = highlight_json(doc, theme);
+        lines.extend(highlighted);
     }
 
     let text = ratatui::text::Text::from(lines);
@@ -722,32 +897,99 @@ fn render_json_view(f: &mut Frame, area: Rect, docs: &[String], theme: &Theme) {
     f.render_widget(paragraph, area);
 }
 
+/// 简单的JSON语法高亮
+#[allow(dead_code)]
+fn highlight_json(json: &str, theme: &Theme) -> Vec<Line<'static>> {
+    let mut lines = Vec::new();
+
+    for line in json.lines() {
+        let mut spans: Vec<Span> = Vec::new();
+        let mut chars: Vec<char> = line.chars().collect();
+        let mut i = 0;
+
+        while i < chars.len() {
+            let c = chars[i];
+
+            // 字符串
+            if c == '"' {
+                let mut end = i + 1;
+                while end < chars.len() && chars[end] != '"' {
+                    if chars[end] == '\\' {
+                        end += 1; // 跳过转义字符
+                    }
+                    end += 1;
+                }
+                if end < chars.len() {
+                    end += 1; // 包含结束引号
+                }
+
+                let string_content: String = chars[i..end].iter().collect();
+
+                // 检查是否是键（后面跟着冒号）
+                let is_key = end < chars.len() && chars[end] == ':';
+                let color = if is_key {
+                    theme.syntax_keyword
+                } else {
+                    theme.syntax_string
+                };
+
+                spans.push(Span::styled(string_content, Style::default().fg(color)));
+                i = end;
+            }
+            // 数字
+            else if c.is_ascii_digit() || c == '-' {
+                let mut end = i;
+                while end < chars.len() && (chars[end].is_ascii_digit() || chars[end] == '.' || chars[end] == '-' || chars[end] == 'e' || chars[end] == 'E' || chars[end] == '+') {
+                    end += 1;
+                }
+                let num: String = chars[i..end].iter().collect();
+                spans.push(Span::styled(num, Style::default().fg(theme.syntax_number)));
+                i = end;
+            }
+            // 布尔值和null
+            else if line[i..].starts_with("true") {
+                spans.push(Span::styled("true", Style::default().fg(theme.syntax_keyword)));
+                i += 4;
+            }
+            else if line[i..].starts_with("false") {
+                spans.push(Span::styled("false", Style::default().fg(theme.syntax_keyword)));
+                i += 5;
+            }
+            else if line[i..].starts_with("null") {
+                spans.push(Span::styled("null", Style::default().fg(theme.fg_muted)));
+                i += 4;
+            }
+            // 其他字符
+            else {
+                spans.push(Span::styled(c.to_string(), Style::default().fg(theme.fg_primary)));
+                i += 1;
+            }
+        }
+
+        lines.push(Line::from(spans));
+    }
+
+    lines
+}
+
 fn render_tree_view(f: &mut Frame, area: Rect, docs: &[String], theme: &Theme) {
     let mut lines = Vec::new();
 
     for (i, doc) in docs.iter().enumerate() {
         if i > 0 {
-            lines.push(Line::from(""));
+            lines.push(Line::from("")); // 文档间空行
         }
-        // 简单的树形缩进
-        let indented: Vec<Line> = doc
-            .lines()
-            .enumerate()
-            .map(|(j, line)| {
-                if j == 0 {
-                    Line::from(Span::styled(
-                        format!("▼ {}", line),
-                        Style::default().fg(theme.accent),
-                    ))
-                } else {
-                    Line::from(Span::styled(
-                        format!("  {}", line),
-                        Style::default().fg(theme.fg_primary),
-                    ))
-                }
-            })
-            .collect();
-        lines.extend(indented);
+
+        // 文档编号和展开箭头
+        let doc_header = format!("⊢ Document {} ", i + 1);
+        lines.push(Line::from(Span::styled(
+            doc_header,
+            Style::default().fg(theme.accent).add_modifier(Modifier::BOLD),
+        )));
+
+        // 解析并显示树形结构
+        let tree_lines = parse_tree_lines(doc, theme, 1);
+        lines.extend(tree_lines);
     }
 
     let text = ratatui::text::Text::from(lines);
@@ -852,6 +1094,91 @@ fn render_connection_dialog(f: &mut Frame, area: Rect, dialog: &ConnectionDialog
         .style(Style::default().fg(theme.fg_primary));
 
     f.render_widget(paragraph, dialog_area);
+}
+
+/// 解析JSON为树形结构行
+#[allow(dead_code)]
+fn parse_tree_lines(json: &str, theme: &Theme, indent_level: usize) -> Vec<Line<'static>> {
+    let mut lines = Vec::new();
+    let indent_str = "  ".repeat(indent_level);
+
+    // 尝试解析JSON
+    if let Ok(value) = serde_json::from_str::<serde_json::Value>(json) {
+        parse_json_value(&value, &indent_str, &mut lines, theme);
+    } else {
+        // 如果不是有效JSON，显示原始行
+        for line in json.lines() {
+            lines.push(Line::from(Span::styled(
+                format!("{}  {}", indent_str, line),
+                Style::default().fg(theme.fg_secondary),
+            )));
+        }
+    }
+
+    lines
+}
+
+/// 递归解析JSON值
+fn parse_json_value(value: &serde_json::Value, prefix: &str, lines: &mut Vec<Line>, theme: &Theme) {
+    match value {
+        serde_json::Value::Object(map) => {
+            for (key, val) in map {
+                let key_style = Style::default().fg(theme.syntax_keyword).add_modifier(Modifier::BOLD);
+                match val {
+                    serde_json::Value::Object(_) | serde_json::Value::Array(_) => {
+                        lines.push(Line::from(vec![
+                            Span::styled(format!("{}├─ ", prefix), Style::default().fg(theme.border)),
+                            Span::styled(format!("{}:", key), key_style),
+                        ]));
+                        let new_prefix = format!("{}│ ", prefix);
+                        parse_json_value(val, &new_prefix, lines, theme);
+                    }
+                    _ => {
+                        let val_style = get_value_style(val, theme);
+                        lines.push(Line::from(vec![
+                            Span::styled(format!("{}├─ ", prefix), Style::default().fg(theme.border)),
+                            Span::styled(format!("{}:", key), key_style),
+                            Span::styled(format!(" {}", val), val_style),
+                        ]));
+                    }
+                }
+            }
+        }
+        serde_json::Value::Array(arr) => {
+            for (i, item) in arr.iter().enumerate() {
+                let idx_style = Style::default().fg(theme.fg_muted);
+                lines.push(Line::from(vec![
+                    Span::styled(format!("{}[{}]", prefix, i), idx_style),
+                ]));
+                let new_prefix = format!("{}  ", prefix);
+                parse_json_value(item, &new_prefix, lines, theme);
+            }
+        }
+        _ => {
+            let style = get_value_style(value, theme);
+            lines.push(Line::from(Span::styled(
+                format!("{}{}", prefix, value),
+                style,
+            )));
+        }
+    }
+}
+
+/// 根据JSON值类型返回样式
+fn get_value_style(value: &serde_json::Value, theme: &Theme) -> Style {
+    match value {
+        serde_json::Value::String(_) => Style::default().fg(theme.syntax_string),
+        serde_json::Value::Number(_) => Style::default().fg(theme.syntax_number),
+        serde_json::Value::Bool(b) => {
+            if *b {
+                Style::default().fg(theme.syntax_keyword)
+            } else {
+                Style::default().fg(theme.syntax_keyword)
+            }
+        }
+        serde_json::Value::Null => Style::default().fg(theme.fg_muted),
+        _ => Style::default().fg(theme.fg_primary),
+    }
 }
 
 fn execute_query(app: &Arc<App>) {
