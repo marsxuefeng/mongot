@@ -1,126 +1,197 @@
-# 项目开发进度
+# mongot 项目开发进度
 
-> 最后更新: 2026-04-05
+> 最后更新: 2026-04-06
 
-## 当前状态: 项目初始化完成 ✅
+## 当前状态: P1 任务已完成 ✅
 
-mongot 是一个 MongoDB TUI 客户端项目，已完成基础脚手架搭建。
+mongot 是一个 MongoDB TUI 客户端项目，已完成核心库和 TUI 应用的基础框架。
+
+---
+
+## 任务总览
+
+### P0 - 高优先级 ✅ 已完成
+
+| 任务 | 状态 | 文件 |
+|------|------|------|
+| 实现 MongoDB execute() 完整功能 | [x] | `mongot-core/src/client.rs` |
+| 添加连接对话框 UI | [x] | `mongot/src/ui/connection.rs` |
+| 完善侧边栏数据库树 | [x] | `mongot/src/ui/sidebar.rs` |
+
+### P1 - 中优先级 ✅ 已完成
+
+| 任务 | 状态 | 文件 |
+|------|------|------|
+| 查询结果 Table/JSON/Tree 视图 | [x] | `mongot/src/ui/result.rs` |
+| 语法高亮渲染 | [x] | `mongot/src/ui/editor.rs` |
+| 自动补全功能 | [x] | `mongot/src/ui/editor.rs` |
+| 查询历史管理 | [x] | `mongot-core/src/config/history.rs` |
+
+### P2 - 低优先级
+
+| 任务 | 状态 | 文件 |
+|------|------|------|
+| 查询模板管理 | [ ] | `mongot-core/src/config/template.rs` |
+| 导出 JSON/CSV | [ ] | `mongot-core/src/result/formatter.rs` |
+
+### 连接管理 (commands/connection.rs)
+
+| 任务 | 状态 | 文件 |
+|------|------|------|
+| new_connection 实现 | [x] | `mongot/src/commands/connection.rs` |
 
 ---
 
 ## 已完成功能
 
-### 1. 项目结构
-- [x] Cargo workspace 配置 (mongot-core + mongot)
-- [x] 依赖配置 (tokio, mongodb, ratatui, tracing)
-- [x] 错误处理框架 (Error, ErrorCode)
+### 1. 核心库 (mongot-core)
 
-### 2. 核心模块 (Scaffold 阶段)
-
-| 模块 | 状态 | 说明 |
+| 模块 | 状态 | 文件 |
 |------|------|------|
-| `connection` | 🔶 部分 | ConnectionConfig, ConnectionId 已定义，连接逻辑需完善 |
-| `explorer` | 🔶 部分 | DatabaseInfo, CollectionInfo, IndexInfo 结构已定义 |
-| `query` | 🔶 部分 | QueryOptions, QueryExecutor 结构已定义 |
-| `config` | 🔶 部分 | ConfigStorage trait, TomlConfigStore 已实现 |
-| `result` | 🔶 部分 | InsertResult, UpdateResult, DeleteResult 已定义 |
+| 错误处理 | ✅ 完成 | `error.rs` - Error, ErrorCode 枚举 |
+| 客户端 | ✅ 完成 | `client.rs` - MongoClient trait + MongoConnection |
+| 连接管理 | ✅ 完成 | `connection/config.rs`, `manager.rs`, `pool.rs` |
+| 查询引擎 | ✅ 完成 | `query/executor.rs`, `parser.rs`, `highlighter.rs`, `autocomplete.rs` |
+| 配置存储 | ✅ 完成 | `config/store.rs`, `template.rs`, `history.rs`, `keychain.rs` |
+| Explorer | ✅ 完成 | `explorer/tree.rs`, `metadata.rs`, `stats.rs` |
+| 结果处理 | ✅ 完成 | `result/handler.rs`, `formatter.rs` |
+
+### 2. TUI 应用 (mongot)
+
+| 模块 | 状态 | 文件 |
+|------|------|------|
+| 主入口 | ✅ 完成 | `main.rs` - 集成 ratatui TUI |
+| 应用状态 | ✅ 完成 | `app.rs` - AppState 结构 |
+| 键盘映射 | ✅ 完成 | `keymap.rs` - 快捷键定义 |
+| UI 组件 | ✅ 完成 | `ui/layout.rs`, `sidebar.rs`, `editor.rs`, `result.rs`, `status.rs`, `help.rs`, `connection.rs` |
+| 命令处理 | ✅ 完成 | `commands/connection.rs`, `query.rs`, `navigation.rs` |
 
 ### 3. 文档
 - [x] PRD.md - 产品需求文档
 - [x] ARCH.md - 架构设计文档
 - [x] DATA_MODEL.md - 数据模型文档
-- [x] CHANGELOG.md - 变更日志
-- [x] VERSION - 版本号 (0.1.0.0)
+- [x] IMPLEMENTATION.md - 实现文档
 
 ### 4. 构建状态
-- [x] `cargo build` 编译通过
-- [x] `cargo test` 测试通过
+- [x] `cargo build` 编译通过 (带警告)
+- [ ] `cargo test` - 尚未编写测试
 
 ---
 
-## 开发计划
+## 本次更新 (2026-04-06)
 
-### 阶段 1: 核心连接功能 (P0)
+### 新增功能 (P1)
 
-| 优先级 | 功能 | 文件 | 说明 |
-|--------|------|------|------|
-| P0 | MongoDB 真正连接 | `client.rs` | 实现 `MongoConnection::connect()` |
-| P0 | 列出数据库 | `client.rs` | 实现 `list_databases()` |
-| P0 | 列出集合 | `client.rs` | 实现 `list_collections()` |
-| P0 | 连接管理 | `connection/config.rs` | 完善连接配置解析 |
+1. **语法高亮渲染** (`mongot/src/ui/editor.rs`)
+   - 集成 SyntaxHighlighter 实现 MQL 语法高亮
+   - 关键字、字符串、数字、注释、BSON 对象等不同样式
+   - `highlight_style_to_color()` 转换高亮样式为终端颜色
 
-### 阶段 2: TUI 界面框架 (P1)
+2. **自动补全 UI** (`mongot/src/ui/editor.rs`)
+   - 集成 Autocompleter 提供补全建议
+   - `CompletionPopup` 组件显示补全弹窗
+   - 支持上下键选择补全项
+   - 补全类型着色 (Keyword/Collection/Field/Function)
 
-| 优先级 | 功能 | 文件 | 说明 |
-|--------|------|------|------|
-| P1 | TUI 主框架 | `main.rs` | 使用 ratatui 构建界面 |
-| P1 | 左侧导航栏 | TBD | 数据库/集合树形结构 |
-| P1 | 右侧内容区 | TBD | 查询结果展示 |
-| P1 | 底部状态栏 | TBD | 连接状态、查询信息 |
+3. **查询历史管理器** (`mongot-core/src/config/history.rs`)
+   - `HistoryManager` 实现历史记录管理
+   - `add()` 添加历史记录
+   - `list()` 获取历史列表
+   - `search()` 搜索历史
+   - 支持配置最大条目数和失败记录保留
 
-### 阶段 3: 查询执行 (P1)
+### P0 功能 (已存在)
 
-| 优先级 | 功能 | 文件 | 说明 |
-|--------|------|------|------|
-| P1 | MQL 解析 | `query/executor.rs` | 解析用户输入的查询 |
-| P1 | 查询执行 | `query/executor.rs` | 执行 find/aggregate |
-| P1 | 语法高亮 | `query/highlighter.rs` | MongoDB 语法高亮 |
-| P1 | 自动补全 | `query/autocomplete.rs` | 关键字/集合名补全 |
+1. **MongoDB execute() 执行** (`mongot-core/src/client.rs`)
+   - 支持 find/findOne 查询
+   - 支持 count 统计
+   - 支持 aggregate 聚合管道
+   - 查询语法验证
 
-### 阶段 4: 增强功能 (P2)
+2. **连接对话框 UI** (`mongot/src/ui/connection.rs`)
+   - 新建/编辑连接界面
+   - 支持 Name、Host、Port、Auth DB、Username、Password 字段
+   - 连接类型切换 (Standard/Replica Set/Atlas)
+   - 测试连接按钮
 
-| 优先级 | 功能 | 文件 | 说明 |
-|--------|------|------|------|
-| P2 | 查询模板 | `config/template.rs` | 保存常用查询 |
-| P2 | 历史记录 | `config/history.rs` | 查询历史 |
-| P2 | 结果格式化 | `result/formatter.rs` | JSON/Table/Tree 视图 |
+3. **侧边栏数据库树** (`mongot/src/ui/sidebar.rs`)
+   - 树形结构显示连接 → 数据库 → 集合
+   - 展开/折叠功能
+   - 缩进显示层级
+   - `update_with_databases()` 更新数据库列表
+   - `update_connection_databases()` 更新连接下的数据库
 
-### 阶段 5: 高级功能 (P3)
+4. **查询结果 Table/JSON/Tree 视图** (`mongot/src/ui/result.rs`)
+   - `ResultViewMode` 支持 Table/JSON/Tree 三种视图
+   - 分页功能
+   - 视图切换
 
-| 优先级 | 功能 | 说明 |
-|--------|------|------|
-| P3 | 用户认证 | 支持 MongoDB Auth |
-| P3 | SSL/TLS | 支持加密连接 |
-| P3 | 导出功能 | 导出查询结果为 JSON/CSV |
+### TUI 快捷键
 
----
-
-## 下一步行动
-
-### 立即执行
-
-```bash
-# 1. 启动开发服务器测试编译
-cargo run
-
-# 2. 实现 MongoDB 真实连接
-# 编辑 mongot-core/src/client.rs 中的 connect() 方法
-```
-
-### 推荐开发顺序
-
-1. **先实现连接** - 确保能真正连接 MongoDB
-2. **完善 list_databases/list_collections** - 验证基本功能
-3. **搭建 TUI 框架** - 建立用户界面
-4. **实现查询执行** - 核心功能
-5. **添加语法高亮和补全** - 提升体验
+| 按键 | 功能 |
+|------|------|
+| Ctrl+C | 退出程序 |
+| Ctrl+E | 执行查询 |
+| Enter | 输入模式下换行 |
+| ? | 切换帮助面板 |
+| Esc | 清除输入 |
 
 ---
 
 ## 技术栈
 
-- **Runtime**: tokio (单线程)
+- **Runtime**: tokio (多线程)
 - **MongoDB**: mongodb crate v3
-- **TUI**: ratatui v0.28
+- **TUI**: ratatui v0.28 + crossterm
 - **日志**: tracing + tracing-subscriber
 - **配置**: toml
-- **存储**: keyring (密钥链)
+- **密钥存储**: keyring
+
+---
+
+## 运行方式
+
+```bash
+# 编译项目
+cargo build
+
+# 运行 TUI 应用
+cargo run
+```
+
+---
+
+## 接下来的计划
+
+### 高优先级 (P0) - ✅ 已完成
+
+| 功能 | 说明 | 文件 |
+|------|------|------|
+| MongoDB 真实连接 | 实现完整的 execute() | `client.rs` |
+| 连接对话框 | 新建/编辑连接 UI | `ui/connection.rs` |
+| 侧边栏数据库树 | 显示数据库和集合列表 | `ui/sidebar.rs` |
+
+### 中优先级 (P1) - ✅ 已完成
+
+| 功能 | 说明 | 文件 |
+|------|------|------|
+| 查询结果展示 | Table/JSON/Tree 视图切换 | `ui/result.rs` |
+| 语法高亮渲染 | 在编辑器中显示高亮 | `ui/editor.rs` |
+| 自动补全 | 集合名/字段名补全 | `ui/editor.rs` |
+| 查询历史 | 保存和加载历史记录 | `config/history.rs` |
+
+### 低优先级 (P2)
+
+| 功能 | 说明 |
+|------|------|
+| 查询模板 | 保存常用查询 |
+| 导出功能 | 导出为 JSON/CSV |
+| SSL/TLS | 加密连接支持 |
 
 ---
 
 ## 相关文档
 
-- [PRD.md](./PRD.md) - 产品需求
 - [ARCH.md](./ARCH.md) - 架构设计
 - [DATA_MODEL.md](./DATA_MODEL.md) - 数据模型
-- [CHANGELOG.md](./CHANGELOG.md) - 变更日志
+- [IMPLEMENTATION.md](./IMPLEMENTATION.md) - 实现详情

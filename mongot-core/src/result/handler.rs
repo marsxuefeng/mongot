@@ -16,6 +16,9 @@ pub struct UpdateResult {
     pub modified_count: i64,
     pub upserted_id: Option<String>,
     pub upserted_count: i64,
+    /// 额外信息 (用于 execute 查询结果)
+    #[serde(default)]
+    pub info: Option<String>,
 }
 
 /// 删除结果

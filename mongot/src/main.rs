@@ -18,12 +18,27 @@ use ratatui::{
     Frame, Terminal,
 };
 use std::io;
+use std::fs::OpenOptions;
+use std::io::Write;
 use std::path::PathBuf;
 use std::sync::{Arc, RwLock};
+use chrono::Local;
 use tracing_subscriber::{fmt, EnvFilter};
 use crossterm::event::{self, Event, KeyCode, KeyModifiers};
 
 use theme::{Theme, ThemeMode};
+
+/// 调试日志写到文件
+fn debug_log(msg: &str) {
+    if let Ok(mut file) = OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open("/tmp/mongot_debug.log")
+    {
+        let _ = writeln!(file, "[{}] {}", Local::now().format("%H:%M:%S%.3f"), msg);
+    }
+    eprintln!("{}", msg);
+}
 
 /// 连接对话框状态
 struct ConnectionDialog {
@@ -188,6 +203,7 @@ impl App {
     fn toggle_connection_dialog(&self) {
         let mut dialog = self.connection_dialog.write().unwrap();
         dialog.toggle();
+        debug_log(&format!("TOGGLE dialog: visible now = {}", dialog.visible));
     }
 
     fn is_connection_dialog_visible(&self) -> bool {
@@ -395,7 +411,10 @@ fn run_tui(terminal: &mut Terminal<CrosstermBackend<io::Stdout>>, app: Arc<App>)
                 }
 
                 // 如果显示连接对话框，按 Esc 关闭
-                if app.is_connection_dialog_visible() {
+                let dialog_visible = app.is_connection_dialog_visible();
+                debug_log(&format!("EVENT: key={:?}, dialog_visible={}", key.code, dialog_visible));
+                if dialog_visible {
+                    debug_log("  -> Handling in dialog mode");
                     if key.code == KeyCode::Esc {
                         app.toggle_connection_dialog();
                     }
@@ -426,24 +445,38 @@ fn run_tui(terminal: &mut Terminal<CrosstermBackend<io::Stdout>>, app: Arc<App>)
                             dialog.active_field - 1
                         };
                     }
-                    // Enter: 保存连接
+                    // Enter: 保存连接 (仅在 Save 按钮时关闭对话框)
                     if key.code == KeyCode::Enter {
                         let dialog = app.connection_dialog.read().unwrap();
                         if dialog.active_field == 5 { // Save
+                            debug_log("  -> Save pressed, connecting...");
                             let msg = format!("Connecting to {}:{}...", dialog.host, dialog.port);
                             *app.documents.write().unwrap() = vec![msg];
                             *app.connected.write().unwrap() = true;
+                            drop(dialog);
+                            app.toggle_connection_dialog();
+                        } else {
+                            debug_log(&format!("  -> Enter on field {}, staying in dialog", dialog.active_field));
                         }
-                        app.toggle_connection_dialog();
                         continue;
                     }
                     // 字符输入到活动字段
                     if let KeyCode::Char(c) = key.code {
+                        debug_log(&format!("  -> CHAR input: '{}', field={}", c, app.connection_dialog.read().unwrap().active_field));
                         let mut dialog = app.connection_dialog.write().unwrap();
                         match dialog.active_field {
-                            0 => dialog.name.push(c),
-                            1 => dialog.host.push(c),
-                            2 => dialog.port.push(c),
+                            0 => {
+                                dialog.name.push(c);
+                                debug_log(&format!("  -> Pushed to name: '{}'", dialog.name));
+                            }
+                            1 => {
+                                dialog.host.push(c);
+                                debug_log(&format!("  -> Pushed to host: '{}'", dialog.host));
+                            }
+                            2 => {
+                                dialog.port.push(c);
+                                debug_log(&format!("  -> Pushed to port: '{}'", dialog.port));
+                            }
                             3 => dialog.username.push(c),
                             4 => dialog.password.push(c),
                             _ => {}
@@ -473,9 +506,13 @@ fn run_tui(terminal: &mut Terminal<CrosstermBackend<io::Stdout>>, app: Arc<App>)
                     // n: 仅在查询为空时新建连接
                     KeyCode::Char('n') => {
                         let query = app.get_query();
+                        debug_log(&format!("KEY 'n': query_is_empty={}, query='{}'", query.is_empty(), query));
                         if query.is_empty() {
+                            debug_log("  -> Opening connection dialog");
                             app.toggle_connection_dialog();
+                            debug_log(&format!("  -> Dialog visible: {}", app.is_connection_dialog_visible()));
                         } else {
+                            debug_log("  -> Pushing 'n' to query");
                             app.push_char('n');
                         }
                     }
@@ -1040,6 +1077,9 @@ fn render_connection_dialog(f: &mut Frame, area: Rect, dialog: &ConnectionDialog
         return;
     }
 
+    debug_log(&format!("RENDER: name='{}', host='{}', port='{}', active_field={}",
+        dialog.name, dialog.host, dialog.port, dialog.active_field));
+
     // 计算居中区域
     let width = 50u16;
     let height = 20u16;
@@ -1058,6 +1098,7 @@ fn render_connection_dialog(f: &mut Frame, area: Rect, dialog: &ConnectionDialog
     )));
 
     for (i, field) in CONN_FIELDS.iter().enumerate() {
+        let is_active = i == dialog.active_field;
         let value = match i {
             0 => &dialog.name,
             1 => &dialog.host,
@@ -1068,18 +1109,40 @@ fn render_connection_dialog(f: &mut Frame, area: Rect, dialog: &ConnectionDialog
             _ => "",
         };
 
-        let prefix = if i == dialog.active_field { "▶ " } else { "  " };
-        let style = if i == dialog.active_field {
-            Style::default().fg(theme.syntax_object)
+        // 增强焦点指示器 - 使用光标符号和反显效果
+        let (prefix, field_style, value_style) = if is_active {
+            let cursor = "▮ ";
+            let field_style = Style::default()
+                .fg(Color::Yellow)
+                .add_modifier(Modifier::BOLD);
+            let value_style = Style::default()
+                .fg(Color::Yellow)
+                .add_modifier(Modifier::REVERSED);  // 反显效果
+            (cursor, field_style, value_style)
         } else {
-            Style::default().fg(theme.fg_primary)
+            let field_style = Style::default().fg(theme.fg_primary);
+            let value_style = Style::default().fg(theme.accent);
+            ("  ", field_style, value_style)
         };
 
-        lines.push(Line::from(vec![
-            Span::raw(prefix),
-            Span::styled(format!("{}: ", field), style),
-            Span::styled(value, Style::default().fg(theme.accent)),
-        ]));
+        // 对于 Save 按钮使用特殊样式
+        if i == 5 {
+            lines.push(Line::from(vec![
+                Span::raw(prefix),
+                Span::styled(format!("{}: ", field), field_style),
+                Span::styled(value, if is_active {
+                    Style::default().fg(Color::Green).add_modifier(Modifier::BOLD)
+                } else {
+                    Style::default().fg(theme.fg_primary)
+                }),
+            ]));
+        } else {
+            lines.push(Line::from(vec![
+                Span::raw(prefix),
+                Span::styled(format!("{}: ", field), field_style),
+                Span::styled(value, value_style),
+            ]));
+        }
     }
 
     let block = Block::default()

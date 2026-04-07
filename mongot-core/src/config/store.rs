@@ -91,9 +91,9 @@ impl Default for GlobalSettings {
 
 /// 配置存储 trait
 pub trait ConfigStorage: Send + Sync {
-    fn list_connections(&self) -> Result<Vec<ConnectionMeta>>;
-    fn save_connection(&self, meta: &ConnectionMeta) -> Result<()>;
-    fn delete_connection(&self, id: &ConnectionId) -> Result<()>;
+    fn list_connections(&self) -> crate::Result<Vec<ConnectionMeta>>;
+    fn save_connection(&self, meta: &ConnectionMeta) -> crate::Result<()>;
+    fn delete_connection(&self, id: &ConnectionId) -> crate::Result<()>;
 }
 
 /// TOML 文件存储实现
